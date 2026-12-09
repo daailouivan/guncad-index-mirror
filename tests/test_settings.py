@@ -233,6 +233,37 @@ class SettingsTests(unittest.TestCase):
             ):
                 Settings.from_env(env)
 
+    def test_qbittorrent_seed_defaults_true_and_follows_env(self):
+        self.assertTrue(Settings.from_env({}).qbittorrent_seed)
+        self.assertFalse(Settings.from_env({}).seeding_active)
+        enabled = {
+            "MIRROR_QBITTORRENT_ENABLED": "true",
+            "MIRROR_QBITTORRENT_USERNAME": "mirror",
+            "MIRROR_QBITTORRENT_PASSWORD": "secret",
+        }
+        self.assertTrue(Settings.from_env(enabled).seeding_active)
+        download_only = Settings.from_env(
+            enabled | {"MIRROR_QBITTORRENT_SEED": "false"}
+        )
+        self.assertFalse(download_only.qbittorrent_seed)
+        self.assertFalse(download_only.seeding_active)
+        with self.assertRaisesRegex(ConfigurationError, "boolean"):
+            Settings.from_env({"MIRROR_QBITTORRENT_SEED": "maybe"})
+
+    def test_publication_requires_seeding(self):
+        with self.assertRaisesRegex(ConfigurationError, "MIRROR_QBITTORRENT_SEED"):
+            Settings.from_env(
+                {
+                    "MIRROR_PUBLISH_ENABLED": "true",
+                    "MIRROR_PUBLISH_URL": "https://index.example/publish/",
+                    "MIRROR_PUBLISH_TOKEN": "secret",
+                    "MIRROR_QBITTORRENT_ENABLED": "true",
+                    "MIRROR_QBITTORRENT_SEED": "false",
+                    "MIRROR_QBITTORRENT_USERNAME": "mirror",
+                    "MIRROR_QBITTORRENT_PASSWORD": "secret",
+                }
+            )
+
     def test_index_base_url_derivation(self):
         default_settings = Settings.from_env({})
         self.assertEqual(default_settings.index_base_url, "https://guncadindex.com")

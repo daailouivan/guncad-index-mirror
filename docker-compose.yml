@@ -53,6 +53,7 @@ services:
       QBT_WEBUI_PORT: "8080"
       QBITTORRENT_USERNAME: "${MIRROR_QBITTORRENT_USERNAME:-mirror}"
       QBITTORRENT_PASSWORD: "${MIRROR_QBITTORRENT_PASSWORD:?set a qBittorrent control password}"
+      QBITTORRENT_QUEUEING: "${QBITTORRENT_QUEUEING:-false}"
       TZ: "${TZ:-UTC}"
     tmpfs:
       - /tmp

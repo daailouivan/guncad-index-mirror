@@ -280,6 +280,7 @@ All byte quantities are integers. Time durations are in seconds. Booleans accept
 | Variable | Default | Purpose |
 | :--- | :---: | :--- |
 | `MIRROR_QBITTORRENT_ENABLED` | `false` | Enable automated seeding reconciliation via qBittorrent Web API. |
+| `MIRROR_QBITTORRENT_SEED` | `true` | Only meaningful with `MIRROR_QBITTORRENT_ENABLED=true`. Set `false` for download-only mode: torrent-source releases are still fetched through qBittorrent (plain start, files kept, torrent removed from qBittorrent when complete), but Mirror never force-starts, reannounces, adds trackers to, or seeds anything, and the seeding scheduler and tracker-policy manager are not created. Incompatible with `MIRROR_PUBLISH_ENABLED=true`, which needs seeding. |
 | `MIRROR_QBITTORRENT_URL` | `http://qbittorrent:8080` | Internal URL to qBittorrent Web API. |
 | `MIRROR_QBITTORRENT_USERNAME` | empty | Web API username. |
 | `MIRROR_QBITTORRENT_PASSWORD` | empty | Web API password. |
@@ -287,6 +288,12 @@ All byte quantities are integers. Time durations are in seconds. Booleans accept
 | `MIRROR_QBITTORRENT_RECHECK_INTERVAL`| `300` (5m) | Interval between seed health verifications. |
 | `MIRROR_QBITTORRENT_CATEGORY` | `guncad-mirror` | Category applied to managed seeding torrents. |
 | `MIRROR_QBITTORRENT_TAG` | `guncad-mirror` | Tag applied to managed seeding torrents. |
+
+The bundled qBittorrent sidecar (`contrib/qbittorrent-entrypoint.py`) also reads
+`QBITTORRENT_QUEUEING` (default `false`, which keeps qBittorrent's queueing system
+disabled as before). Set it to `true` on the `guncad-qbittorrent` container to leave
+queueing enabled; with `MIRROR_QBITTORRENT_SEED=false`, torrent downloads then honour
+qBittorrent's active-download limits and may wait in the queue.
 
 ### Index Publication (Opt-In)
 

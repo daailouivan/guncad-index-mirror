@@ -1,5 +1,6 @@
 # Unreleased
 
+* Add `MIRROR_QBITTORRENT_SEED` (default `true`). With `MIRROR_QBITTORRENT_ENABLED=true` and `MIRROR_QBITTORRENT_SEED=false`, Mirror runs download-only: torrent-source releases are downloaded through qBittorrent with a plain start instead of force-start, the seeding scheduler and tracker-policy manager are not created, completed stopped/paused torrents count as ready, and publication is rejected at startup. The qBittorrent sidecar now follows `QBITTORRENT_QUEUEING` (default `false`, unchanged behavior) instead of always disabling queueing
 * Add Trivy security scanning to GitHub Actions (.github/workflows/trivy.yml) for repository code, dependencies, secrets, and misconfigurations with SARIF reporting, add container image scanning to GHCR publish workflow, and enhance GitLab CI Trivy pipeline with dedicated code vulnerability scanning
 * Overhaul mirror summary metrics to fit symmetrically on a single row with consolidated storage capacity and progress tracking, and modernize ingestion source cards with platform-colored completion bars, deduplicated branding, and status indicators
 * Remove build-only pip from the runtime image, require urllib3 >= 2.8.0, apply Alpine security updates to the qBittorrent image, and scan the qBittorrent OCI archive the same way as the main image

@@ -262,6 +262,34 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(built.publication.client.url, settings.publish_url)
         self.assertEqual(built.publication.client.timeout, 23)
 
+    def test_runtime_builder_without_seeding_keeps_downloads_only(self) -> None:
+        settings = Settings(
+            endpoint=self.settings.endpoint,
+            data_dir=self.settings.data_dir,
+            qbittorrent_enabled=True,
+            qbittorrent_seed=False,
+            qbittorrent_username="mirror",
+            qbittorrent_password="secret",
+        )
+
+        built = build_runtime(settings)
+
+        self.assertIsNone(built.seeding)
+        self.assertIsNone(built.tracker_policy)
+        self.assertIsNone(built.publication)
+        client = built.pipeline.torrent_acquirer.client
+        self.assertIsNotNone(client)
+        self.assertEqual(client.url, settings.qbittorrent_url)
+        self.assertEqual(built._run_seeding(None).attempted, 0)
+        self.assertEqual(
+            built.stats.snapshot()["tracker_policy"]["source"],
+            "disabled",
+        )
+        # The only qBittorrent session is the acquirer's; stop() must close it.
+        client.close = Mock()
+        built.stop()
+        client.close.assert_called_once_with()
+
     def test_tracker_policy_refresh_precedes_seeding_and_never_gates_it(self) -> None:
         calls: list[str] = []
         self.runtime.tracker_policy = Mock()

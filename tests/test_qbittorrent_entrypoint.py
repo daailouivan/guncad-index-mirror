@@ -83,6 +83,32 @@ class QBitTorrentEntrypointTests(unittest.TestCase):
         self.assertNotIn("secret", path.read_text())
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_queueing_stays_disabled_unless_explicitly_enabled(self) -> None:
+        base = {"QBITTORRENT_USERNAME": "mirror", "QBITTORRENT_PASSWORD": "secret"}
+        cases = (
+            (base, "false"),
+            (base | {"QBITTORRENT_QUEUEING": "false"}, "false"),
+            (base | {"QBITTORRENT_QUEUEING": "true"}, "true"),
+            (base | {"QBITTORRENT_QUEUEING": "off"}, "false"),
+        )
+        for environment, expected in cases:
+            with self.subTest(environment=environment):
+                with patch.dict(os.environ, environment, clear=True):
+                    self.module.configure()
+                config = configparser.RawConfigParser(interpolation=None)
+                config.optionxform = str
+                config.read(self.module.CONFIG_PATH)
+                self.assertEqual(
+                    config["BitTorrent"][r"Session\QueueingSystemEnabled"], expected
+                )
+        with (
+            patch.dict(
+                os.environ, base | {"QBITTORRENT_QUEUEING": "sometimes"}, clear=True
+            ),
+            self.assertRaisesRegex(SystemExit, "QBITTORRENT_QUEUEING"),
+        ):
+            self.module.configure()
+
     def test_uses_gluetun_forwarded_port_and_localhost_auth_setting(self) -> None:
         port_file = Path(self.temporary.name) / "forwarded_port"
         port_file.write_text("49152\n")

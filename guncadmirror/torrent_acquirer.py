@@ -147,7 +147,12 @@ class TorrentAcquirer:
                 f"failed to add torrent to qBittorrent: {error}"
             ) from error
 
-        self.client.force_start(info_hash)
+        if self.settings.qbittorrent_seed:
+            self.client.force_start(info_hash)
+        else:
+            # Seeding is off: a plain start downloads the payload without
+            # exempting the torrent from qBittorrent's queue or upload policy.
+            self.client.resume(info_hash)
         self.client.reannounce(info_hash)
 
         # Poll for completion

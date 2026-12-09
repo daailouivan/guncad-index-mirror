@@ -741,7 +741,7 @@
                             </tr>
                             <tr>
                                 <th scope="row">qBittorrent seed gate</th>
-                                <td class="config-val">{{ 'Enabled' if mirror_qbittorrent_enabled else 'Disabled' }}</td>
+                                <td class="config-val">{{ ('Enabled' if mirror_qbittorrent_seed else 'Disabled (download only)') if mirror_qbittorrent_enabled else 'Disabled' }}</td>
                                 <td class="config-effect">Blocks Index publication until the generated torrent is active against the verified local payload.</td>
                             </tr>
                             {% if mirror_qbittorrent_enabled %}

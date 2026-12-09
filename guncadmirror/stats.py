@@ -65,6 +65,7 @@ class StatsCollector:
             "mirror_tracker_policy_url": settings.effective_tracker_policy_url,
             "mirror_tracker_policy_timeout": settings.tracker_policy_timeout,
             "mirror_qbittorrent_enabled": settings.qbittorrent_enabled,
+            "mirror_qbittorrent_seed": settings.qbittorrent_seed,
             "mirror_qbittorrent_url": settings.qbittorrent_url,
             "mirror_qbittorrent_data_dir": str(settings.qbittorrent_data_dir),
             "mirror_qbittorrent_timeout": settings.qbittorrent_timeout,
@@ -101,18 +102,18 @@ class StatsCollector:
             "activities": [],
             "tracker_policy": {
                 "enabled": bool(
-                    settings.qbittorrent_enabled
+                    settings.seeding_active
                     and settings.effective_tracker_policy_url
                 ),
                 "endpoint": settings.effective_tracker_policy_url,
                 "source": (
                     "uninitialized"
-                    if settings.qbittorrent_enabled
+                    if settings.seeding_active
                     and settings.effective_tracker_policy_url
                     else "disabled"
                 ),
                 "removals_authoritative": not bool(
-                    settings.qbittorrent_enabled
+                    settings.seeding_active
                     and settings.effective_tracker_policy_url
                 ),
                 "desired_trackers": settings.torrent_trackers,

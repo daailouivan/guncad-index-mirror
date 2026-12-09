@@ -55,6 +55,7 @@ class Settings:
     tracker_policy_url: str = ""
     tracker_policy_timeout: float = 15
     qbittorrent_enabled: bool = False
+    qbittorrent_seed: bool = True
     qbittorrent_url: str = "http://qbittorrent:8080"
     qbittorrent_api_key: str = ""
     qbittorrent_username: str = ""
@@ -146,6 +147,7 @@ class Settings:
                 env, "MIRROR_TRACKER_POLICY_TIMEOUT", 15, minimum=1
             ),
             qbittorrent_enabled=_boolean(env, "MIRROR_QBITTORRENT_ENABLED", False),
+            qbittorrent_seed=_boolean(env, "MIRROR_QBITTORRENT_SEED", True),
             qbittorrent_url=env.get(
                 "MIRROR_QBITTORRENT_URL", "http://qbittorrent:8080"
             ).strip(),
@@ -213,6 +215,11 @@ class Settings:
         if parsed.scheme and parsed.netloc:
             return f"{parsed.scheme}://{parsed.netloc}"
         return "https://guncadindex.com"
+
+    @property
+    def seeding_active(self) -> bool:
+        """Whether Mirror manages qBittorrent seeding and tracker policy."""
+        return self.qbittorrent_enabled and self.qbittorrent_seed
 
     @property
     def effective_tracker_policy_url(self) -> str:
@@ -303,6 +310,10 @@ class Settings:
             if not self.qbittorrent_enabled:
                 raise ConfigurationError(
                     "MIRROR_QBITTORRENT_ENABLED is required when publication is enabled"
+                )
+            if not self.qbittorrent_seed:
+                raise ConfigurationError(
+                    "MIRROR_QBITTORRENT_SEED must be true when publication is enabled"
                 )
             _validate_http_url(self.publish_url, "MIRROR_PUBLISH_URL")
             if not self.publish_token:

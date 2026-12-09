@@ -246,6 +246,83 @@ class QBitClientTests(unittest.TestCase):
         self.assertTrue(observation.green)
         self.assertEqual(observation.working_trackers, 1)
 
+    def test_seed_off_readiness_accepts_complete_stopped_torrents(self) -> None:
+        def torrent(**overrides: object):
+            self.response(document=[self.torrent_document(**overrides)])
+            return self.client.torrent("a" * 40)
+
+        # Default (seeding on) is unchanged: stopped and non-forced stay not ready.
+        stopped = torrent(state="stoppedUP", force_start=False)
+        self.assertFalse(stopped.upload_capable)
+        self.assertFalse(stopped.ready())
+        self.assertFalse(torrent(state="stalledUP", force_start=False).ready())
+        self.assertTrue(torrent().ready())
+
+        for state in ("stoppedUP", "pausedUP", "stoppedDL", "pausedDL"):
+            with self.subTest(state=state):
+                self.assertTrue(
+                    torrent(state=state, force_start=False).ready(seeding=False)
+                )
+        # Already uploading without force_start is also fine when seeding is off.
+        self.assertTrue(
+            torrent(state="stalledUP", force_start=False).ready(seeding=False)
+        )
+        # Never ready unless the payload is complete.
+        for overrides in (
+            {"state": "stoppedUP", "progress": 0.99, "amount_left": 0},
+            {"state": "stoppedUP", "progress": 1.0, "amount_left": 1},
+            {"state": "stoppedDL", "progress": 0.5, "amount_left": 3},
+            {"state": "downloading"},
+            {"state": "missingFiles"},
+        ):
+            with self.subTest(overrides=overrides):
+                self.assertFalse(torrent(**overrides).ready(seeding=False))
+
+    def test_observation_ready_ignores_discovery_only_when_seeding_is_off(
+        self,
+    ) -> None:
+        self.response(
+            document=[self.torrent_document(state="stoppedUP", force_start=False)]
+        )
+        responses = iter(
+            (
+                [self.torrent_document(state="stoppedUP", force_start=False)],
+                {"connection_status": "disconnected", "dht_nodes": 0},
+                [],
+            )
+        )
+        self.session.request.side_effect = lambda *_args, **_kwargs: Mock(
+            status_code=200,
+            json=lambda: next(responses),
+        )
+        observation = self.client.observe("a" * 40)
+        self.assertFalse(observation.green)
+        self.assertFalse(observation.ready())
+        self.assertTrue(observation.ready(seeding=False))
+
+    def test_resume_uses_start_and_falls_back_to_resume_for_qbit_4(self) -> None:
+        self.response(status=200)
+        self.client.resume("a" * 40)
+        args, request = self.session.request.call_args
+        self.assertTrue(args[1].endswith("/api/v2/torrents/start"))
+        self.assertEqual(request["data"], {"hashes": "a" * 40})
+        self.assertEqual(self.session.request.call_count, 1)
+
+        self.session.request.reset_mock()
+        self.session.request.side_effect = (
+            Mock(status_code=404, text=""),
+            Mock(status_code=200, text=""),
+        )
+        self.client.resume("a" * 40)
+        paths = [call.args[1] for call in self.session.request.call_args_list]
+        self.assertTrue(paths[0].endswith("/api/v2/torrents/start"))
+        self.assertTrue(paths[1].endswith("/api/v2/torrents/resume"))
+
+        self.session.request.side_effect = None
+        self.response(status=500)
+        with self.assertRaises(QBitRetryableError):
+            self.client.resume("a" * 40)
+
     def test_tracker_mutations_are_idempotent_and_missing_torrents_retry(self) -> None:
         tracker = ("https://tracker.example/announce",)
         self.response(status=409)

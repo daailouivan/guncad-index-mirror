@@ -123,11 +123,74 @@ class TorrentAcquirerTests(unittest.TestCase):
 
         client.add_url.assert_called_once()
         client.force_start.assert_called_once_with(info_hash)
+        client.resume.assert_not_called()
         client.reannounce.assert_called_once_with(info_hash)
         client.delete.assert_called_once_with(info_hash, delete_files=False)
 
         self.assertEqual(acquisition.path, self.output_dir / "downloaded_model.stl")
         self.assertTrue(acquisition.path.is_file())
+
+    def test_seed_off_downloads_with_plain_start_and_never_force_starts(
+        self,
+    ) -> None:
+        settings = Settings(
+            data_dir=self.root,
+            qbittorrent_data_dir=Path("/downloads"),
+            torrent_download_timeout=10,
+            qbittorrent_enabled=True,
+            qbittorrent_seed=False,
+        )
+        client = MagicMock(spec=QBitClient)
+        info_hash = "ff54e65a94386a8375b836a294dc9333e0c393cb"
+        calls: list[str] = []
+        client.resume.side_effect = lambda _hash: calls.append("resume")
+        client.delete.side_effect = lambda *_a, **_k: calls.append("delete")
+
+        def fake_torrent(h: str) -> QBitTorrent:
+            payload_file = self.output_dir / "downloaded_model.stl"
+            payload_file.write_bytes(b"STL CONTENT" * 10)
+            # Complete and stopped (e.g. qBittorrent stops on completion).
+            return QBitTorrent(
+                info_hash=h,
+                content_path=str(payload_file),
+                save_path=str(self.output_dir),
+                progress=1.0,
+                amount_left=0,
+                total_size=110,
+                state="stoppedUP",
+                force_start=False,
+                category="guncad-intake",
+                tags=("guncad-intake",),
+            )
+
+        client.torrent.side_effect = fake_torrent
+        acquirer = TorrentAcquirer(settings, client=client, poll_interval=0.01)
+
+        acquisition = acquirer.acquire(make_torrent_release(), self.output_dir)
+
+        client.resume.assert_called_once_with(info_hash)
+        client.force_start.assert_not_called()
+        client.reannounce.assert_called_once_with(info_hash)
+        # Files stay on disk; only the qBittorrent entry is removed.
+        client.delete.assert_called_once_with(info_hash, delete_files=False)
+        self.assertEqual(calls, ["resume", "delete"])
+        self.assertTrue(acquisition.path.is_file())
+
+    def test_seed_off_timeout_still_never_force_starts(self) -> None:
+        settings = Settings(
+            data_dir=self.root,
+            qbittorrent_data_dir=Path("/downloads"),
+            qbittorrent_seed=False,
+        )
+        client = MagicMock(spec=QBitClient)
+        client.torrent.return_value = None
+        acquirer = TorrentAcquirer(
+            settings, client=client, download_timeout=0.05, poll_interval=0.01
+        )
+        with self.assertRaises(TorrentAcquisitionTimeout):
+            acquirer.acquire(make_torrent_release(), self.output_dir)
+        client.force_start.assert_not_called()
+        client.resume.assert_called_once()
 
     def test_acquires_torrent_file_and_packages_directory(self) -> None:
         # Create a valid single-file torrent bytes to mock the HTTP download

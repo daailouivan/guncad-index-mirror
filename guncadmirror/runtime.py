@@ -176,6 +176,12 @@ class Runtime:
             cleanups.append(("Odysee HTTP session", self.odysee.close))
         if self.seeding is not None:
             cleanups.append(("qBittorrent session", self.seeding.close))
+        else:
+            # Seeding off: the torrent acquirer may still own a qBittorrent client.
+            acquirer = getattr(self.pipeline, "torrent_acquirer", None)
+            qbit_client = getattr(acquirer, "client", None)
+            if qbit_client is not None:
+                cleanups.append(("qBittorrent session", qbit_client.close))
         if self.tracker_policy is not None:
             cleanups.append(("Index tracker policy session", self.tracker_policy.close))
         if self.publication is not None:
@@ -298,7 +304,7 @@ def build_runtime(settings: Settings) -> Runtime:
             operator_trackers=settings.torrent_trackers,
             record_event=stats.log,
         )
-        if settings.qbittorrent_enabled
+        if settings.seeding_active
         else None
     )
     if tracker_policy is not None:
@@ -311,7 +317,7 @@ def build_runtime(settings: Settings) -> Runtime:
             tracker_policy=tracker_policy,
             record_event=stats.log,
         )
-        if settings.qbittorrent_enabled and qbit_client is not None
+        if settings.seeding_active and qbit_client is not None
         else None
     )
     publication = (

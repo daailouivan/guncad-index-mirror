@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 import requests
 
 UPLOAD_STATES = frozenset({"forcedUP", "stalledUP", "uploading"})
+# Completed torrents that Mirror deliberately leaves idle when seeding is off.
+STOPPED_STATES = frozenset({"stoppedUP", "pausedUP", "stoppedDL", "pausedDL"})
 CONNECTED_STATES = frozenset({"connected", "firewalled"})
 
 
@@ -60,6 +62,21 @@ class QBitTorrent:
             and self.force_start
         )
 
+    @property
+    def complete(self) -> bool:
+        return self.progress == 1.0 and self.amount_left == 0
+
+    def ready(self, *, seeding: bool = True) -> bool:
+        """Whether the torrent is usable for the configured seeding mode.
+
+        With seeding enabled this is ``upload_capable``. With seeding disabled
+        a complete torrent is ready whether it is stopped/paused or already
+        uploading, and it never needs to be force-started.
+        """
+        if seeding:
+            return self.upload_capable
+        return self.complete and self.state in (UPLOAD_STATES | STOPPED_STATES)
+
 
 @dataclass(frozen=True, slots=True)
 class QBitTracker:
@@ -91,6 +108,11 @@ class QBitObservation:
     @property
     def green(self) -> bool:
         return self.torrent.upload_capable and self.discovery_ready
+
+    def ready(self, *, seeding: bool = True) -> bool:
+        if seeding:
+            return self.green
+        return self.torrent.ready(seeding=False)
 
 
 class QBitClient:
@@ -298,6 +320,18 @@ class QBitClient:
             "/api/v2/torrents/setForceStart",
             data={"hashes": info_hash, "value": "true"},
         )
+        self._require_success(response)
+
+    def resume(self, info_hash: str) -> None:
+        """Start a torrent normally (honours qBittorrent queueing).
+
+        qBittorrent 5.x renamed ``resume`` to ``start``; fall back to the old
+        endpoint when ``start`` does not exist (4.x).
+        """
+        data = {"hashes": info_hash}
+        response = self._request("POST", "/api/v2/torrents/start", data=data)
+        if response.status_code == 404:
+            response = self._request("POST", "/api/v2/torrents/resume", data=data)
         self._require_success(response)
 
     def set_location(self, info_hash: str, location: str) -> None:

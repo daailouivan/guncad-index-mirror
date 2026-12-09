@@ -87,6 +87,7 @@ services:
         password}"
       QBITTORRENT_HOST_HEADER_VALIDATION: "false"
       QBITTORRENT_LOCALHOST_AUTH: "false"
+      QBITTORRENT_QUEUEING: "${QBITTORRENT_QUEUEING:-false}"
       TZ: "${TZ:-UTC}"
     tmpfs:
       - /tmp

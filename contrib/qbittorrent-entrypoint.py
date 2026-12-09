@@ -73,6 +73,7 @@ def configure() -> None:
         "QBITTORRENT_HOST_HEADER_VALIDATION", True
     )
     localhost_auth = environment_boolean("QBITTORRENT_LOCALHOST_AUTH", True)
+    queueing = environment_boolean("QBITTORRENT_QUEUEING", False)
     try:
         webui_port = int(os.environ.get("QBT_WEBUI_PORT", "8080"))
     except ValueError as error:
@@ -97,7 +98,7 @@ def configure() -> None:
         {
             r"Session\DefaultSavePath": "/downloads",
             r"Session\Port": str(torrenting_port),
-            r"Session\QueueingSystemEnabled": "false",
+            r"Session\QueueingSystemEnabled": str(queueing).lower(),
         }
     )
     config["LegalNotice"]["Accepted"] = "true"
