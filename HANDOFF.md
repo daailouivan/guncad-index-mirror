@@ -60,7 +60,14 @@ the LBRY network dialog text in `templates/index.html`, and `CHANGELOG.md`.
 
 ### Pending
 - Navi approved pushing **only** this branch (`lbry-network-settings`) to origin. Do not push `v2-multisource`, tags, or open a PR unless he says so.
-- Version bump: see the separate release commit after the feature commit.
+
+## Version 0.5.0 (separate commit after the feature commit)
+Scheme: upstream releases are "Cut X.Y.Z" commits that only add a `# X.Y.Z` heading to `CHANGELOG.md` (e.g. `Cut 0.4.1`,
+2b19eeb) and a matching git tag. There is no version in `pyproject.toml` or `__version__`; the web UI shows
+`GUNCAD_COMMIT_TAG`/`GUNCAD_COMMIT_SHA` from the image build. The last released version is 0.4.1. Minor bumps were used
+for feature releases (0.2.0, 0.3.0, 0.4.0), patch bumps for fixes, so this new feature is 0.4.1 -> 0.5.0.
+Change: `# 0.5.0` heading added under `# Unreleased` in `CHANGELOG.md`, covering everything listed under Unreleased
+since 0.4.1. **No git tag was created or pushed** (tag pushes were not approved); create/push tag `0.5.0` only if Navi asks.
 - Build the image and confirm `lbrynet` starts with the new flags, then drop the bind-mounted `start-guncad-mirror.noupnp` override on hed-nas.
 - Possible follow-up: a UI "restart lbrynet" button (`lbrynet stop` over RPC; the supervisor relaunches it with fresh flags in ~3 s, but in-flight LBRY downloads would fail and retry).
 - Possible follow-up: reflect Unraid XML variables / docker-compose.gluetun.yml comments.
