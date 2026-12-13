@@ -61,6 +61,13 @@ echo "  MIRROR_API_MAX_PAGES:          ${MIRROR_API_MAX_PAGES:-Default}"
 echo "  MIRROR_MAX_RELEASES_PER_RUN:   ${MIRROR_MAX_RELEASES_PER_RUN:-Unlimited}"
 echo "  MIRROR_LBRY_URL:               ${MIRROR_LBRY_URL:-Default}"
 echo "  MIRROR_LBRY_CONCURRENCY:       ${MIRROR_LBRY_CONCURRENCY:-Default}"
+echo "  MIRROR_LBRY_UPNP:              ${MIRROR_LBRY_UPNP:-true}"
+echo "  MIRROR_LBRY_TCP_PORT:          ${MIRROR_LBRY_TCP_PORT:-4444}"
+echo "  MIRROR_LBRY_UDP_PORT:          ${MIRROR_LBRY_UDP_PORT:-4444}"
+echo "  MIRROR_LBRY_SAVE_BLOBS:        ${MIRROR_LBRY_SAVE_BLOBS:-true}"
+echo "  MIRROR_LBRY_ANNOUNCERS:        ${MIRROR_LBRY_ANNOUNCERS:-10}"
+echo "  MIRROR_LBRY_REFLECT_STREAMS:   ${MIRROR_LBRY_REFLECT_STREAMS:-true}"
+echo "  (values saved in the web UI override these compose/env values; a container restart applies them; see README)"
 echo "  MIRROR_ODYSEE_FALLBACK:        ${MIRROR_ODYSEE_FALLBACK:-Default}"
 echo "  MIRROR_ODYSEE_PROXY_URL:       ${MIRROR_ODYSEE_PROXY_URL:-Default}"
 echo "  MIRROR_ODYSEE_CONCURRENCY:     ${MIRROR_ODYSEE_CONCURRENCY:-Default}"
@@ -186,12 +193,24 @@ supervise_lbrynet() {
 	trap request_stop TERM INT HUP
 
 	while [ "$stop_requested" -eq 0 ]; do
+		# Network flags come from the MIRROR_LBRY_* env vars (set in compose/.env)
+		# and any values saved in the web UI. Values saved in the web UI override
+		# the compose/env values; precedence is web UI > env > default. lbrynet
+		# reads them only at startup, so a web UI change is applied by a container
+		# restart (the flags are resolved each time lbrynet is launched). If the
+		# helper fails we fall back to the historical defaults so lbrynet still
+		# starts.
+		if lbry_flag_output=$(python3 -m guncadmirror.lbry_network flags 2>>/data/log/lbrynet.log); then
+			mapfile -t lbry_network_flags <<< "$lbry_flag_output"
+		else
+			echo "could not resolve lbrynet network settings; using defaults" >&2
+			lbry_network_flags=(--use-upnp --save-blobs)
+		fi
 		lbrynet start \
 			--no-save-files \
 			--no-share-usage-data \
-			--save-blobs \
 			--track-bandwidth \
-			--use-upnp \
+			"${lbry_network_flags[@]}" \
 			>> /data/log/lbrynet.log 2>&1 &
 		child_pid=$!
 		printf '%s\n' "$child_pid" > "$lbrynet_pid_file"

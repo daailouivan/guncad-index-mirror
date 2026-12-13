@@ -15,6 +15,11 @@ FALSY = frozenset({"0", "false", "f", "no", "off", "disabled", ""})
 QBIT_API_KEY_RE = re.compile(r"^qbt_[A-Za-z0-9]{28}$")
 
 
+LBRY_PORT_MIN = 1
+LBRY_PORT_MAX = 65535
+LBRY_ANNOUNCERS_MAX = 256
+
+
 class ConfigurationError(ValueError):
     """An environment variable cannot be interpreted safely."""
 
@@ -27,6 +32,12 @@ class Settings:
     odysee_fallback: bool = True
     odysee_proxy_url: str = DEFAULT_ODYSEE_PROXY_URL
     lbry_concurrency: int = 4
+    lbry_upnp: bool = True
+    lbry_tcp_port: int = 4444
+    lbry_udp_port: int = 4444
+    lbry_save_blobs: bool = True
+    lbry_announcers: int = 10
+    lbry_reflect_streams: bool = True
     odysee_concurrency: int = 2
     printables_concurrency: int = 2
     printables_pacing: float = 2.0
@@ -91,6 +102,7 @@ class Settings:
                 "MIRROR_ODYSEE_PROXY_URL", DEFAULT_ODYSEE_PROXY_URL
             ).strip(),
             lbry_concurrency=_integer(env, "MIRROR_LBRY_CONCURRENCY", 4, minimum=1),
+            **lbry_network_env(env),
             odysee_concurrency=_integer(env, "MIRROR_ODYSEE_CONCURRENCY", 2, minimum=1),
             printables_concurrency=_integer(
                 env, "MIRROR_PRINTABLES_CONCURRENCY", 2, minimum=1
@@ -245,6 +257,18 @@ class Settings:
     def validate(self) -> None:
         _validate_http_url(self.endpoint, "MIRROR_API_ENDPOINT")
         _validate_http_url(self.lbry_url, "MIRROR_LBRY_URL")
+        for name, port in (
+            ("MIRROR_LBRY_TCP_PORT", self.lbry_tcp_port),
+            ("MIRROR_LBRY_UDP_PORT", self.lbry_udp_port),
+        ):
+            if not LBRY_PORT_MIN <= port <= LBRY_PORT_MAX:
+                raise ConfigurationError(
+                    f"{name} must be between {LBRY_PORT_MIN} and {LBRY_PORT_MAX}"
+                )
+        if not 0 <= self.lbry_announcers <= LBRY_ANNOUNCERS_MAX:
+            raise ConfigurationError(
+                f"MIRROR_LBRY_ANNOUNCERS must be between 0 and {LBRY_ANNOUNCERS_MAX}"
+            )
         _validate_http_url(self.odysee_proxy_url, "MIRROR_ODYSEE_PROXY_URL")
         if self.torrent_piece_length & (self.torrent_piece_length - 1):
             raise ConfigurationError(
@@ -332,6 +356,18 @@ class Settings:
             raise ConfigurationError(
                 "MIRROR_PUBLISH_TOKEN must be a non-whitespace bearer value"
             )
+
+
+def lbry_network_env(env: Mapping[str, str]) -> dict[str, bool | int]:
+    """Parse the lbrynet network settings (env layer only, defaults = legacy)."""
+    return {
+        "lbry_upnp": _boolean(env, "MIRROR_LBRY_UPNP", True),
+        "lbry_tcp_port": _integer(env, "MIRROR_LBRY_TCP_PORT", 4444, minimum=1),
+        "lbry_udp_port": _integer(env, "MIRROR_LBRY_UDP_PORT", 4444, minimum=1),
+        "lbry_save_blobs": _boolean(env, "MIRROR_LBRY_SAVE_BLOBS", True),
+        "lbry_announcers": _integer(env, "MIRROR_LBRY_ANNOUNCERS", 10, minimum=0),
+        "lbry_reflect_streams": _boolean(env, "MIRROR_LBRY_REFLECT_STREAMS", True),
+    }
 
 
 def _validate_http_url(value: str, name: str) -> None:

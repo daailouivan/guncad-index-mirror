@@ -881,6 +881,61 @@
                                 <td class="config-effect">Matching channel-handle prefixes are durably excluded before acquisition.</td>
                             </tr>
                             <tr class="config-section-header">
+                                <th colspan="3" scope="colgroup">LBRY Network (lbrynet peers &amp; DHT)</th>
+                            </tr>
+                            <tr>
+                                <th scope="row">UPnP port mapping</th>
+                                <td class="config-val">{{ 'On' if lbry_network.config.lbry_upnp else 'Off' }}</td>
+                                <td class="config-effect">Lets lbrynet ask the router to forward its peer and DHT ports, so other LBRY peers can fetch blobs from this node. Turn off to stop lbrynet opening ports on the router.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Peer / DHT ports</th>
+                                <td class="config-val">TCP {{ lbry_network.config.lbry_tcp_port }} / UDP {{ lbry_network.config.lbry_udp_port }}</td>
+                                <td class="config-effect">lbrynet's own listening ports inside the container. A published Docker/compose port mapping is separate and is not controlled here.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Save blobs</th>
+                                <td class="config-val">{{ 'On' if lbry_network.config.lbry_save_blobs else 'Off' }}</td>
+                                <td class="config-effect">
+                                    Required for downloads: Mirror reassembles releases from blobs kept on disk.
+                                    {% if not lbry_network.config.lbry_save_blobs %}<strong class="config-warning">Off: LBRY acquisitions are expected to fail.</strong>{% endif %}
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Blob announcers</th>
+                                <td class="config-val">{{ lbry_network.config.lbry_announcers }}{% if lbry_network.config.lbry_announcers == 0 %} (announcing off){% endif %}</td>
+                                <td class="config-effect">Blobs announced to the DHT at once. 0 stops announcing, so peers are not directed to this node.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Reflect streams</th>
+                                <td class="config-val">{{ 'On' if lbry_network.config.lbry_reflect_streams else 'Off' }}</td>
+                                <td class="config-effect">Uploads completed streams to LBRY reflector servers for re-hosting.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Peer port status</th>
+                                <td class="config-val" id="lbry-peer-port-state">{{ lbry_network.peer_port.label }}</td>
+                                <td class="config-effect">
+                                    {{ lbry_network.peer_port.detail }}
+                                    {% if lbry_network.peer_port.external_ip %}External IP: {{ lbry_network.peer_port.external_ip }}.{% endif %}
+                                    {% if lbry_network.peer_port.dht_peers is not none %}DHT peers: {{ lbry_network.peer_port.dht_peers }}.{% endif %}
+                                    Read from lbrynet's own status; Mirror cannot probe the port from outside.
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Applied to lbrynet</th>
+                                <td class="config-val">
+                                    {% if lbry_network.restart_required %}Restart pending{% elif lbry_network.applied %}In sync{% else %}Unknown{% endif %}
+                                </td>
+                                <td class="config-effect">
+                                    {% if lbry_network.restart_required %}
+                                        <strong class="config-warning">Saved values differ from the running lbrynet. Restart the container to apply them.</strong>
+                                    {% else %}
+                                        lbrynet reads these only at startup; changes saved here apply the next time it starts (container restart).
+                                    {% endif %}
+                                    <button type="button" class="button button-sm button-secondary" id="open-lbry-modal-btn">⚙ Edit LBRY network</button>
+                                </td>
+                            </tr>
+                            <tr class="config-section-header">
                                 <th colspan="3" scope="colgroup">Resource Profile &amp; Optional Features</th>
                             </tr>
                             <tr>
@@ -1489,6 +1544,181 @@
                 </form>
             </div>
         </dialog>
+        <!-- LBRY Network Modal Dialog -->
+        <dialog id="lbry-modal"
+                class="config-modal"
+                aria-labelledby="lbry-modal-title"
+                aria-modal="true">
+            <div class="modal-wrapper">
+                <header class="modal-header">
+                    <div class="modal-title-group">
+                        <span class="source-badge">SETTINGS</span>
+                        <h2 id="lbry-modal-title">LBRY Network (lbrynet)</h2>
+                    </div>
+                    <button type="button"
+                            id="lbry-modal-close-btn"
+                            class="modal-close-btn"
+                            aria-label="Close dialog">✕</button>
+                </header>
+                <form id="lbry-form">
+                    <div class="modal-body" style="padding: 1.25rem;">
+                        <div class="config-env-notice" style="margin-bottom: 1.25rem;">
+                            <span class="notice-icon">ℹ</span>
+                            <span><strong>Restart required.</strong> lbrynet reads these only when it starts. Values saved here are stored in <code>state.db</code> and <strong>override the compose/env <code>MIRROR_LBRY_*</code> values</strong>. A <strong>container restart</strong> applies them, because lbrynet reads them only when it starts. The published Docker/compose port mapping is configured in your compose file, not here; this only sets lbrynet's own ports and UPnP.</span>
+                        </div>
+                        <div class="config-form-grid">
+                            <div class="config-group">
+                                <h3 class="config-group-title">Network</h3>
+                                <div class="config-field">
+                                    <label for="lbry_lbry_upnp">UPnP port mapping</label>
+                                    <div class="config-input-wrap">
+                                        <input type="checkbox" id="lbry_lbry_upnp" name="lbry_upnp" />
+                                        <span class="config-unit">on</span>
+                                    </div>
+                                    <span class="config-field-desc">Off stops lbrynet from opening ports on your router.</span>
+                                </div>
+                                <div class="config-field">
+                                    <label for="lbry_lbry_tcp_port">Peer (TCP) port</label>
+                                    <div class="config-input-wrap">
+                                        <input type="number" id="lbry_lbry_tcp_port" name="lbry_tcp_port" min="1" max="65535" step="1" required />
+                                        <span class="config-unit">1-65535</span>
+                                    </div>
+                                    <span class="config-field-desc">Inside the container. Must match the compose port mapping if you publish it.</span>
+                                </div>
+                                <div class="config-field">
+                                    <label for="lbry_lbry_udp_port">DHT (UDP) port</label>
+                                    <div class="config-input-wrap">
+                                        <input type="number" id="lbry_lbry_udp_port" name="lbry_udp_port" min="1" max="65535" step="1" required />
+                                        <span class="config-unit">1-65535</span>
+                                    </div>
+                                    <span class="config-field-desc">Inside the container. Must match the compose port mapping if you publish it.</span>
+                                </div>
+                            </div>
+                            <div class="config-group">
+                                <h3 class="config-group-title">Blobs</h3>
+                                <div class="config-field">
+                                    <label for="lbry_lbry_save_blobs">Save blobs</label>
+                                    <div class="config-input-wrap">
+                                        <input type="checkbox" id="lbry_lbry_save_blobs" name="lbry_save_blobs" />
+                                        <span class="config-unit">on</span>
+                                    </div>
+                                    <span class="config-field-desc"><strong>Required for downloads.</strong> Mirror assembles releases from blobs saved on disk.</span>
+                                    <span class="config-field-desc config-warning" id="lbry-save-blobs-warning" style="display: none;">Warning: with this off, LBRY downloads are expected to fail. Only turn it off if you know why.</span>
+                                </div>
+                                <div class="config-field">
+                                    <label for="lbry_lbry_announcers">Blob announcers</label>
+                                    <div class="config-input-wrap">
+                                        <input type="number" id="lbry_lbry_announcers" name="lbry_announcers" min="0" max="256" step="1" required />
+                                        <span class="config-unit">0 = off</span>
+                                    </div>
+                                    <span class="config-field-desc">Concurrent DHT announcements. 0 stops announcing blobs.</span>
+                                </div>
+                                <div class="config-field">
+                                    <label for="lbry_lbry_reflect_streams">Reflect streams</label>
+                                    <div class="config-input-wrap">
+                                        <input type="checkbox" id="lbry_lbry_reflect_streams" name="lbry_reflect_streams" />
+                                        <span class="config-unit">on</span>
+                                    </div>
+                                    <span class="config-field-desc">Upload completed streams to LBRY reflector servers.</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="lbry-status-msg" class="fine-print" style="display: none; margin-top: 0.5rem;"></div>
+                    </div>
+                    <footer class="modal-footer" style="justify-content: flex-end; gap: 0.75rem;">
+                        <button type="button" id="lbry-reset-btn" class="button button-secondary">Reset to env defaults</button>
+                        <button type="button" id="lbry-cancel-btn" class="button button-secondary">Cancel</button>
+                        <button type="submit" id="lbry-save-btn" class="button button-primary">Save (applies on restart)</button>
+                    </footer>
+                </form>
+            </div>
+        </dialog>
+        <script>
+        (function() {
+            const modal = document.getElementById("lbry-modal");
+            const openBtn = document.getElementById("open-lbry-modal-btn");
+            const form = document.getElementById("lbry-form");
+            if (!modal || !openBtn || !form) return;
+            const saveBtn = document.getElementById("lbry-save-btn");
+            const resetBtn = document.getElementById("lbry-reset-btn");
+            const statusMsg = document.getElementById("lbry-status-msg");
+            const blobsBox = document.getElementById("lbry_lbry_save_blobs");
+            const blobsWarning = document.getElementById("lbry-save-blobs-warning");
+            const boolNames = ["lbry_upnp", "lbry_save_blobs", "lbry_reflect_streams"];
+            const numNames = ["lbry_tcp_port", "lbry_udp_port", "lbry_announcers"];
+
+            const showMessage = (text, ok) => {
+                statusMsg.style.display = "block";
+                statusMsg.style.color = ok ? "#3fb950" : "var(--error)";
+                statusMsg.textContent = text;
+            };
+            const syncWarning = () => {
+                blobsWarning.style.display = blobsBox.checked ? "none" : "block";
+            };
+            blobsBox.addEventListener("change", syncWarning);
+
+            openBtn.addEventListener("click", async () => {
+                statusMsg.style.display = "none";
+                try {
+                    const res = await fetch("/api/lbry-network");
+                    const data = await res.json();
+                    if (data.ok && data.config) {
+                        boolNames.forEach((n) => { document.getElementById("lbry_" + n).checked = !!data.config[n]; });
+                        numNames.forEach((n) => { document.getElementById("lbry_" + n).value = data.config[n]; });
+                        syncWarning();
+                    }
+                } catch (err) {
+                    console.error("Failed to fetch LBRY network settings", err);
+                }
+                modal.showModal();
+            });
+            const close = () => modal.close();
+            document.getElementById("lbry-modal-close-btn").addEventListener("click", close);
+            document.getElementById("lbry-cancel-btn").addEventListener("click", close);
+
+            const send = async (payload, busyText) => {
+                saveBtn.disabled = true;
+                resetBtn.disabled = true;
+                const original = saveBtn.textContent;
+                saveBtn.textContent = busyText;
+                try {
+                    const res = await fetch("/api/lbry-network", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    const result = await res.json();
+                    if (result.ok) {
+                        showMessage("Saved. Restart the container to apply. Reloading...", true);
+                        setTimeout(() => window.location.reload(), 900);
+                        return;
+                    }
+                    showMessage("Error: " + (result.error || "Save failed"), false);
+                } catch (err) {
+                    showMessage("Network error: " + err.message, false);
+                }
+                saveBtn.disabled = false;
+                resetBtn.disabled = false;
+                saveBtn.textContent = original;
+            };
+
+            form.addEventListener("submit", (e) => {
+                e.preventDefault();
+                if (!blobsBox.checked && !window.confirm("Save blobs is required for LBRY downloads. Turn it off anyway?")) {
+                    return;
+                }
+                const payload = {};
+                boolNames.forEach((n) => { payload[n] = document.getElementById("lbry_" + n).checked; });
+                numNames.forEach((n) => { payload[n] = document.getElementById("lbry_" + n).value; });
+                send(payload, "Saving...");
+            });
+            resetBtn.addEventListener("click", () => {
+                const payload = {};
+                boolNames.concat(numNames).forEach((n) => { payload[n] = null; });
+                send(payload, "Saving...");
+            });
+        })();
+        </script>
         <script>
         (function() {
             const modal = document.getElementById("category-modal");

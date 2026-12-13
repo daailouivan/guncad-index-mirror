@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
 
+from guncadmirror.lbry_network import LbryNetwork, write_applied
 from guncadmirror.models import JobState, PublicationState, Release, TorrentArtifact
 from guncadmirror.settings import Settings
 from guncadmirror.state import JobStore
@@ -1286,6 +1287,77 @@ class WebUiTests(unittest.TestCase):
             f"/archive/{plain_release.id}/{plain_release.sd_hash}/file?path=anything.txt"
         )
         self.assertEqual(dl_plain.status_code, 415)
+
+    def test_lbry_network_endpoints_and_settings_section(self) -> None:
+        from guncadmirror.stats import StatsCollector
+
+        applied_path = self.root / "applied.json"
+        with patch.dict("os.environ", {"GUNCAD_LBRY_APPLIED_FILE": str(applied_path)}):
+            collector = StatsCollector(self.settings, self.store)
+            collector.collect()
+            client = create_app(collector).test_client()
+
+            data = client.get("/api/lbry-network").get_json()
+            self.assertTrue(data["ok"])
+            self.assertTrue(data["config"]["lbry_upnp"])
+            self.assertEqual(data["config"]["lbry_tcp_port"], 4444)
+            self.assertFalse(data["restart_required"])
+
+            self.assertEqual(
+                client.post(
+                    "/api/lbry-network", data="nope", content_type="text/plain"
+                ).status_code,
+                400,
+            )
+            bad = client.post("/api/lbry-network", json={"lbry_udp_port": 70000})
+            self.assertEqual(bad.status_code, 400)
+            self.assertIn("lbry_udp_port", bad.get_json()["error"])
+            self.assertEqual(self.store.get_setting("config_lbry_udp_port"), "")
+
+            saved = client.post(
+                "/api/lbry-network",
+                json={"lbry_upnp": False, "lbry_announcers": 0, "lbry_save_blobs": True},
+            )
+            self.assertEqual(saved.status_code, 200)
+            body = saved.get_json()
+            self.assertEqual(
+                body["updated"],
+                {"lbry_upnp": False, "lbry_announcers": 0, "lbry_save_blobs": True},
+            )
+            self.assertIn("Restart", body["message"])
+            self.assertFalse(body["config"]["lbry_upnp"])
+            self.assertEqual(self.store.get_setting("config_lbry_upnp"), "false")
+            self.assertTrue(
+                any("apply the next time lbrynet starts" in e for e in collector.events)
+            )
+
+            # Nothing to update: still ok, no event.
+            events = len(collector.events)
+            self.assertEqual(client.post("/api/lbry-network", json={}).status_code, 200)
+            self.assertEqual(len(collector.events), events)
+
+            write_applied(applied_path, LbryNetwork())
+            html = client.get("/").get_data(as_text=True)
+            self.assertIn("LBRY Network (lbrynet peers", html)
+            self.assertIn("Restart pending", html)
+            self.assertIn("Restart the container to apply them", html)
+            self.assertIn("(announcing off)", html)
+            self.assertIn("Peer port status", html)
+            self.assertIn("lbry-modal", html)
+
+            client.post("/api/lbry-network", json={"lbry_save_blobs": False})
+            html = client.get("/").get_data(as_text=True)
+            self.assertIn("LBRY acquisitions are expected to fail", html)
+
+            cleared = client.post(
+                "/api/lbry-network",
+                json={"lbry_upnp": None, "lbry_announcers": "", "lbry_save_blobs": None},
+            )
+            self.assertEqual(cleared.status_code, 200)
+            self.assertTrue(cleared.get_json()["config"]["lbry_upnp"])
+            self.assertFalse(cleared.get_json()["restart_required"])
+            html = client.get("/").get_data(as_text=True)
+            self.assertIn("In sync", html)
 
     def test_config_endpoints(self) -> None:
         app = create_app(self.collector)

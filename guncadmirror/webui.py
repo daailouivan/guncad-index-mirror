@@ -88,6 +88,7 @@ def create_app(collector: StatsCollector) -> Flask:
         context = collector.snapshot()
         context["token_saved"] = request.args.get("token_saved") == "1"
         context["config_saved"] = request.args.get("config_saved") == "1"
+        context["lbry_network"] = collector.lbry_network_view()
         return render_template("index.html", **context)
 
     @app.route("/settings/github-token", methods=["POST"])
@@ -259,6 +260,34 @@ def create_app(collector: StatsCollector) -> Flask:
             collector.collect()
 
         return redirect("/?config_saved=1")
+
+    @app.route("/api/lbry-network", methods=["GET"])
+    def get_lbry_network() -> Response:
+        return jsonify({"ok": True, **collector.lbry_network_view()})
+
+    @app.route("/api/lbry-network", methods=["POST"])
+    def update_lbry_network_api() -> Response:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"ok": False, "error": "Invalid JSON payload"}), 400
+        try:
+            updated = collector.update_lbry_network(payload)
+        except ValueError as error:
+            return jsonify({"ok": False, "error": str(error)}), 400
+        if updated:
+            collector.events.append(
+                "LBRY network settings saved via WebUI "
+                f"({', '.join(f'{k}={v}' for k, v in updated.items())}); "
+                "they apply the next time lbrynet starts"
+            )
+        return jsonify(
+            {
+                "ok": True,
+                "message": "LBRY network settings saved. Restart the container to apply them.",
+                "updated": updated,
+                **collector.lbry_network_view(),
+            }
+        )
 
     @app.route("/api/features", methods=["GET"])
     def get_features() -> Response:

@@ -3,6 +3,11 @@
 api: 127.0.0.1:5279
 streaming_server: 127.0.0.1:5280
 share_usage_data: false
+# Note: the network/blob settings (save_blobs, use_upnp, tcp_port, udp_port,
+# concurrent_blob_announcers, reflect_streams) are passed as command-line flags
+# by start.sh from MIRROR_LBRY_* and WebUI settings, and flags beat this file.
+# Values saved in the WebUI override the compose/env values, and a container
+# restart applies them.
 save_blobs: true
 save_files: false
 lbryum_servers:

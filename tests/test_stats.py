@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from guncadmirror.lbry_network import LbryNetwork, write_applied
 from guncadmirror.models import AcquisitionTransport
 from guncadmirror.progress import ActivityPhase, ActivityUpdate
 from guncadmirror.settings import Settings
@@ -344,6 +345,108 @@ class StatsCollectorTests(unittest.TestCase):
         snapshot = collector.snapshot()
         self.assertEqual(snapshot["mirror_loop_interval"], 3600.0)
         self.assertTrue(snapshot["config_overrides"]["loop_interval"])
+
+    def test_lbry_network_overrides_validate_and_clear(self) -> None:
+        collector = StatsCollector(self.settings, self.store)
+        self.assertEqual(collector.lbry_network_effective().as_dict(), {
+            "lbry_upnp": True,
+            "lbry_tcp_port": 4444,
+            "lbry_udp_port": 4444,
+            "lbry_save_blobs": True,
+            "lbry_announcers": 10,
+            "lbry_reflect_streams": True,
+        })
+
+        applied = collector.update_lbry_network(
+            {
+                "lbry_upnp": False,
+                "lbry_tcp_port": "5000",
+                "lbry_announcers": 0,
+                "lbry_save_blobs": "true",
+                "ignored": 1,
+            }
+        )
+        self.assertEqual(
+            applied,
+            {
+                "lbry_upnp": False,
+                "lbry_tcp_port": 5000,
+                "lbry_announcers": 0,
+                "lbry_save_blobs": True,
+            },
+        )
+        self.assertEqual(collector.get_setting_override("lbry_upnp"), "false")
+        effective = collector.lbry_network_effective()
+        self.assertFalse(effective.lbry_upnp)
+        self.assertEqual(effective.lbry_tcp_port, 5000)
+        self.assertEqual(effective.lbry_announcers, 0)
+
+        # UI values beat the env/Settings layer; clearing restores it.
+        collector.update_lbry_network({"lbry_upnp": None, "lbry_tcp_port": "  "})
+        self.assertEqual(collector.get_setting_override("lbry_upnp"), "")
+        effective = collector.lbry_network_effective()
+        self.assertTrue(effective.lbry_upnp)
+        self.assertEqual(effective.lbry_tcp_port, 4444)
+
+    def test_invalid_lbry_network_update_saves_nothing(self) -> None:
+        collector = StatsCollector(self.settings, self.store)
+        with self.assertRaisesRegex(ValueError, "lbry_tcp_port"):
+            collector.update_lbry_network({"lbry_upnp": False, "lbry_tcp_port": 0})
+        self.assertEqual(collector.get_setting_override("lbry_upnp"), "")
+        with self.assertRaisesRegex(ValueError, "lbry_save_blobs"):
+            collector.update_lbry_network({"lbry_save_blobs": "perhaps"})
+
+    def test_lbry_network_view_reports_restart_and_peer_port(self) -> None:
+        collector = StatsCollector(self.settings, self.store)
+        applied_path = self.root / "applied.json"
+        with patch.dict(os.environ, {"GUNCAD_LBRY_APPLIED_FILE": str(applied_path)}):
+            view = collector.lbry_network_view()
+            self.assertIsNone(view["applied"])
+            self.assertFalse(view["restart_required"])
+            self.assertEqual(view["peer_port"]["state"], "unknown")
+            self.assertEqual(view["env"]["lbry_announcers"], 10)
+
+            write_applied(applied_path, LbryNetwork())
+            self.assertFalse(collector.lbry_network_view()["restart_required"])
+
+            collector.update_lbry_network({"lbry_upnp": False})
+            view = collector.lbry_network_view()
+            self.assertTrue(view["restart_required"])
+            self.assertTrue(view["overrides"]["lbry_upnp"])
+            self.assertFalse(view["config"]["lbry_upnp"])
+            self.assertTrue(view["applied"]["lbry_upnp"])
+
+            # Peer-port status describes what lbrynet is actually running with.
+            collector.lbry_status_provider = lambda: {
+                "upnp": {"peer_redirect_set": True, "redirects": {"TCP": 4444}}
+            }
+            collector.collect_lbry_status()
+            self.assertEqual(collector.lbry_network_view()["peer_port"]["state"], "mapped")
+
+    def test_collect_lbry_status_tolerates_failure_and_missing_provider(self) -> None:
+        collector = StatsCollector(self.settings, self.store)
+        collector.collect_lbry_status()
+        self.assertIsNone(collector._lbry_status)
+        collector.lbry_status_provider = Mock(side_effect=RuntimeError("down"))
+        collector._lbry_status = {"stale": True}
+        collector.collect_lbry_status()
+        self.assertIsNone(collector._lbry_status)
+
+    @patch("guncadmirror.stats.psutil.disk_usage", return_value="disk")
+    @patch("guncadmirror.stats.psutil.net_io_counters", return_value="net")
+    @patch("guncadmirror.stats.psutil.virtual_memory")
+    @patch("guncadmirror.stats.psutil.cpu_percent", return_value=0)
+    def test_start_adds_lbry_status_collector_only_with_a_provider(
+        self, _cpu: Mock, _memory: Mock, _network: Mock, _disk: Mock
+    ) -> None:
+        collector = StatsCollector(
+            self.settings, self.store, cheap_interval=60, disk_interval=60
+        )
+        collector.lbry_status_provider = Mock(return_value=None)
+        collector.lbry_status_interval = 60
+        collector.start()
+        self.assertIn("mirror-lbry-status", [t.name for t in collector._threads])
+        collector.stop()
 
 
 if __name__ == "__main__":

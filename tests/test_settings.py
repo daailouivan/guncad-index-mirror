@@ -250,6 +250,51 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaisesRegex(ConfigurationError, "boolean"):
             Settings.from_env({"MIRROR_QBITTORRENT_SEED": "maybe"})
 
+    def test_lbry_network_defaults_preserve_current_behavior(self):
+        settings = Settings.from_env({})
+        self.assertTrue(settings.lbry_upnp)
+        self.assertEqual(settings.lbry_tcp_port, 4444)
+        self.assertEqual(settings.lbry_udp_port, 4444)
+        self.assertTrue(settings.lbry_save_blobs)
+        self.assertEqual(settings.lbry_announcers, 10)
+        self.assertTrue(settings.lbry_reflect_streams)
+
+    def test_lbry_network_follows_env(self):
+        settings = Settings.from_env(
+            {
+                "MIRROR_LBRY_UPNP": "false",
+                "MIRROR_LBRY_TCP_PORT": "5000",
+                "MIRROR_LBRY_UDP_PORT": "5001",
+                "MIRROR_LBRY_SAVE_BLOBS": "no",
+                "MIRROR_LBRY_ANNOUNCERS": "0",
+                "MIRROR_LBRY_REFLECT_STREAMS": "off",
+            }
+        )
+        self.assertFalse(settings.lbry_upnp)
+        self.assertEqual(settings.lbry_tcp_port, 5000)
+        self.assertEqual(settings.lbry_udp_port, 5001)
+        self.assertFalse(settings.lbry_save_blobs)
+        self.assertEqual(settings.lbry_announcers, 0)
+        self.assertFalse(settings.lbry_reflect_streams)
+
+    def test_lbry_network_rejects_invalid_values(self):
+        for env, message in (
+            ({"MIRROR_LBRY_UPNP": "maybe"}, "boolean"),
+            ({"MIRROR_LBRY_SAVE_BLOBS": "2"}, "boolean"),
+            ({"MIRROR_LBRY_REFLECT_STREAMS": "x"}, "boolean"),
+            ({"MIRROR_LBRY_TCP_PORT": "abc"}, "integer"),
+            ({"MIRROR_LBRY_TCP_PORT": "0"}, "at least 1"),
+            ({"MIRROR_LBRY_UDP_PORT": "65536"}, "between 1 and 65535"),
+            ({"MIRROR_LBRY_TCP_PORT": "70000"}, "MIRROR_LBRY_TCP_PORT"),
+            ({"MIRROR_LBRY_ANNOUNCERS": "-1"}, "at least 0"),
+            ({"MIRROR_LBRY_ANNOUNCERS": "257"}, "between 0 and 256"),
+        ):
+            with (
+                self.subTest(env=env),
+                self.assertRaisesRegex(ConfigurationError, message),
+            ):
+                Settings.from_env(env)
+
     def test_publication_requires_seeding(self):
         with self.assertRaisesRegex(ConfigurationError, "MIRROR_QBITTORRENT_SEED"):
             Settings.from_env(

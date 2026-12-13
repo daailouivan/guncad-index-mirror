@@ -21,7 +21,9 @@ services:
       - "${MIRROR_DATA_PATH:-guncad-mirror}:/data:z"
     ports:
       # LBRY uses this port to serve rehosted content. If not exposed, you're
-      # just leeching.
+      # just leeching. The WebUI/MIRROR_LBRY_* settings only change lbrynet's own
+      # ports and UPnP; this published mapping is configured here. To stop
+      # serving peers, remove these mappings and set MIRROR_LBRY_UPNP=false.
       - "5567:5567/tcp"
       # This is to participate in the DHT. Needs both TCP and UDP
       - "4444:4444/tcp"

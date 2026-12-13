@@ -12,6 +12,15 @@ from typing import Any
 
 import psutil
 
+from .lbry_network import (
+    FIELD_KINDS,
+    LbryNetwork,
+    applied_file_path,
+    parse_value,
+    peer_port_status,
+    read_applied,
+    resolve,
+)
 from .models import Release
 from .progress import ActivityUpdate
 from .settings import Settings
@@ -148,6 +157,10 @@ class StatsCollector:
         self._lock = Lock()
         self._stop = Event()
         self._threads: list[Thread] = []
+        # Optional callable returning lbrynet's `status` result; set by the runtime.
+        self.lbry_status_provider: Callable[[], Any] | None = None
+        self.lbry_status_interval = 15.0
+        self._lbry_status: Any = None
 
     def set_state(self, state: str) -> None:
         with self._lock:
@@ -255,6 +268,69 @@ class StatsCollector:
             except (ValueError, TypeError):
                 pass
         return getattr(self.settings, name)
+
+    def lbry_network_effective(self) -> LbryNetwork:
+        """Env/default values with saved web UI overrides applied (UI wins)."""
+        base = LbryNetwork.from_mapping(
+            {name: getattr(self.settings, name) for name in FIELD_KINDS}
+        )
+        return resolve(
+            base, {name: self.get_setting_override(name) for name in FIELD_KINDS}
+        )
+
+    def update_lbry_network(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Validate and persist lbrynet network overrides.
+
+        A `None` or empty value clears the saved override (back to env/default).
+        Raises ValueError, saving nothing, if any supplied value is invalid.
+        """
+        updates: dict[str, str] = {}
+        applied: dict[str, Any] = {}
+        for name in FIELD_KINDS:
+            if name not in payload:
+                continue
+            raw = payload[name]
+            if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+                updates[name] = ""
+                applied[name] = None
+                continue
+            parsed = parse_value(name, raw)
+            if parsed is None:
+                raise ValueError(f"Invalid value for {name}")
+            updates[name] = str(parsed).lower() if isinstance(parsed, bool) else str(parsed)
+            applied[name] = parsed
+        for name, stored in updates.items():
+            self.set_setting_override(name, stored)
+        return applied
+
+    def collect_lbry_status(self) -> None:
+        provider = self.lbry_status_provider
+        if provider is None:
+            return
+        try:
+            status = provider()
+        except Exception:
+            status = None
+        with self._lock:
+            self._lbry_status = status
+
+    def lbry_network_view(self) -> dict[str, Any]:
+        """Everything the settings page shows about lbrynet networking."""
+        effective = self.lbry_network_effective()
+        applied = read_applied(applied_file_path(os.environ))
+        running = applied or effective
+        with self._lock:
+            status = self._lbry_status
+        return {
+            "config": effective.as_dict(),
+            "overrides": {
+                name: bool(self.get_setting_override(name)) for name in FIELD_KINDS
+            },
+            "env": {name: getattr(self.settings, name) for name in FIELD_KINDS},
+            "applied": applied.as_dict() if applied else None,
+            "restart_required": applied is not None and applied != effective,
+            "peer_port": peer_port_status(running, status),
+        }
 
     def get_activities(self) -> dict[tuple[str, str], dict[str, Any]]:
         with self._lock:
@@ -373,10 +449,19 @@ class StatsCollector:
 
     def start(self) -> None:
         self.collect()
-        for target, interval, name in (
+        targets = [
             (self.collect, self.cheap_interval, "mirror-stats"),
             (self.collect_disk, self.disk_interval, "mirror-disk-stats"),
-        ):
+        ]
+        if self.lbry_status_provider is not None:
+            targets.append(
+                (
+                    self.collect_lbry_status,
+                    self.lbry_status_interval,
+                    "mirror-lbry-status",
+                )
+            )
+        for target, interval, name in targets:
             thread = Thread(
                 target=self._run_collector,
                 args=(target, interval),

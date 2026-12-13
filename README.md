@@ -268,6 +268,27 @@ All byte quantities are integers. Time durations are in seconds. Booleans accept
 | `MIRROR_TORRENT_INTAKE_CATEGORY`| `guncad-intake` | qBittorrent category for inbound swarm transfers. |
 | `MIRROR_FINALIZE_CONCURRENCY` | `2` | Maximum concurrent verification & piece hashing workers. |
 
+### LBRY Network (`lbrynet`)
+
+`start.sh` used to hard-code `--save-blobs --use-upnp` on the `lbrynet` command line, which overrode every YAML or environment setting. These variables replace the hard-coded flags; **the defaults reproduce the previous behaviour exactly**.
+
+| Variable | Default | Purpose |
+| :--- | :---: | :--- |
+| `MIRROR_LBRY_UPNP` | `true` | Let `lbrynet` open its peer/DHT ports on your router via UPnP. Set `false` to stop it touching the router. |
+| `MIRROR_LBRY_TCP_PORT` | `4444` | `lbrynet`'s own peer (blob server) TCP port inside the container (`1`-`65535`). |
+| `MIRROR_LBRY_UDP_PORT` | `4444` | `lbrynet`'s own DHT UDP port inside the container (`1`-`65535`). |
+| `MIRROR_LBRY_SAVE_BLOBS` | `true` | Keep downloaded blobs on disk. **Required for downloads**: Mirror assembles releases from the saved blobs, so `false` is expected to make LBRY acquisitions fail. Blobs on disk are also what `lbrynet` can serve to peers. |
+| `MIRROR_LBRY_ANNOUNCERS` | `10` | `concurrent_blob_announcers`: blobs announced to the DHT at once (`0`-`256`). `0` disables announcing, so peers are not told this node has blobs. |
+| `MIRROR_LBRY_REFLECT_STREAMS` | `true` | `reflect_streams`: upload completed streams to LBRY reflector servers for re-hosting. |
+
+**Precedence (highest first):** a value saved in the WebUI (**Configuration → LBRY Network → Edit LBRY network**, stored in `/data/mirror-state.sqlite3` as `config_lbry_*`), then the `MIRROR_LBRY_*` environment variable (from compose or your env file), then the default above. In short: **values saved in the web UI override the compose/env values.** "Reset to env defaults" in the dialog clears the saved values.
+
+**When changes apply:** `lbrynet` reads these only when it starts. `start.sh` resolves them every time it launches `lbrynet`, so a WebUI change is applied by a **container restart** (for example `docker compose restart guncad-mirror` or recreating the container), which starts `lbrynet` again. The settings page shows "Restart pending" while the saved values differ from what the running `lbrynet` was started with.
+
+**What the WebUI does not control:** the published port mapping lives in your compose file (`ports:` for `4444/tcp`, `4444/udp`, `5567/tcp`). The WebUI only sets `lbrynet`'s own listening ports and UPnP. If you change the TCP/UDP port, change the compose mapping to match; to stop serving peers entirely, also remove those mappings (with UPnP off nothing else opens them).
+
+**Peer port status** is read from `lbrynet`'s own `status` output and is not an external reachability test. It shows *UPnP mapping active* (UPnP created a TCP mapping), *UPnP on, no mapping*, or *Unknown* (UPnP off, `lbrynet` unreachable, or no UPnP data), because Mirror cannot probe the port from outside your network.
+
 ### Optional Feature Flags
 
 | Variable | Default | Purpose |

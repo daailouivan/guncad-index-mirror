@@ -122,6 +122,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertIs(built.odysee.progress, built.stats)
         self.assertIsNone(built.publication)
 
+        # The settings page reads lbrynet's own status through a short, single try.
+        with patch.object(built.lbry, "call", return_value={"ok": 1}) as call:
+            self.assertEqual(built.stats.lbry_status_provider(), {"ok": 1})
+        call.assert_called_once_with("status", attempts=1, read_timeout=5)
+
     def test_publication_runs_before_lbry_and_after_new_artifacts(self) -> None:
         self.runtime.publication = Mock()
         self.runtime.publication.run.side_effect = [

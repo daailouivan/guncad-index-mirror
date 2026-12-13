@@ -213,6 +213,9 @@ def build_runtime(settings: Settings) -> Runtime:
         attempts=settings.retry_attempts,
         backoff=settings.retry_backoff,
     )
+    stats.lbry_status_provider = lambda: lbry.call(
+        "status", attempts=1, read_timeout=5
+    )
     index_client = IndexClient(
         settings.endpoint,
         max_pages=settings.api_max_pages,
